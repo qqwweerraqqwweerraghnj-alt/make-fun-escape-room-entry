@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Clockmaker's Last Minute — an escape room</title>
+<style>
+html,body{margin:0;height:100%;background:#070a14;display:flex;align-items:center;justify-content:center;font-family:Georgia,serif}
+#wrap{position:relative;width:min(100vw,177.78vh);aspect-ratio:16/9;box-shadow:0 30px 90px #000}
+canvas{width:100%;height:100%;display:block;cursor:pointer;background:#10182b}
+</style></head><body>
+<div id="wrap"><canvas id="c" width="1280" height="720" aria-label="The Clockmaker's Last Minute escape room game"></canvas></div>
+<script>
+"use strict";
+const cv=document.getElementById('c'),x=cv.getContext('2d'),W=1280,H=720;
+const q=new URLSearchParams(location.search),shot=q.get('shot')||'';
+const S={view:'room',inv:[],sel:'',msg:'The tower door is locked. Midnight is coming — find a way out.',hint:0,t0:Date.now(),elapsed:0,won:false,
+ dial:[0,0,0],drawer:false,code:'',safe:false,gearIn:false,crankIn:false,moons:[0,1,2],doorOpen:0,shake:0,flash:0,seen:{},moves:0};
+const MOON_NAMES=['crescent','full','half','new'];
+const ITEMS={crank:{name:'Brass crank',icon:'crank'},chart:{name:'Star chart',icon:'chart'},key:{name:'Iron door key',icon:'key'},gear:{name:'Steel gear',icon:'gear'}};
+let mouse={x:-99,y:-99},buttons=[],tNow=0;
+function has(i){return S.inv.includes(i)} function give(i){if(!has(i))S.inv.push(i)}
+function say(m){S.msg=m} function snd(f,d=.12,type='sine',g=.05){try{const A=snd.a||(snd.a=new(window.AudioContext||window.webkitAudioContext)());const o=A.createOscillator(),v=A.createGain();o.type=type;o.frequency.value=f;v.gain.setValueAtTime(g,A.currentTime);v.gain.exponentialRampToValueAtTime(.0001,A.currentTime+d);o.connect(v).connect(A.destination);o.start();o.stop(A.currentTime+d)}catch(e){}}
+function chime(n){[523,659,784,1046].slice(0,n).forEach((f,i)=>setTimeout(()=>snd(f,.35,'sine',.06),i*110))}
+function rr(a,b,w,h,r){x.beginPath();x.roundRect(a,b,w,h,r)}
+function fill(a,b,w,h,c,r=0){x.fillStyle=c;if(r){rr(a,b,w,h,r);x.fill()}else x.fillRect(a,b,w,h)}
+function grad(a,b,w,h,stops,vert=true){const g=vert?x.createLinearGradient(0,b,0,b+h):x.createLinearGradient(a,0,a+w,0);stops.forEach(s=>g.addColorStop(s[0],s[1]));x.fillStyle=g;x.fillRect(a,b,w,h);return g}
+function circ(a,b,r,c){x.fillStyle=c;x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+function ring(a,b,r,c,w=3){x.strokeStyle=c;x.lineWidth=w;x.beginPath();x.arc(a,b,r,0,7);x.stroke()}
+function line(a,b,c,d,col,w=2){x.strokeStyle=col;x.lineWidth=w;x.lineCap='round';x.beginPath();x.moveTo(a,b);x.lineTo(c,d);x.stroke()}
+function text(s,a,b,size=20,col='#f3e5c3',align='center',font='Georgia',weight=''){x.fillStyle=col;x.font=`${weight} ${size}px ${font},serif`;x.textAlign=align;x.textBaseline='middle';x.fillText(s,a,b)}
+function shadow(a,b,w,h,blur=24,col='rgba(0,0,0,.55)'){x.save();x.shadowColor=col;x.shadowBlur=blur;x.shadowOffsetY=10;fill(a,b,w,h,'rgba(0,0,0,.01)',8);x.restore()}
+function gearDraw(cx,cy,r,teeth,rot,col,hub='#2a1d12'){x.save();x.translate(cx,cy);x.rotate(rot);x.fillStyle=col;for(let i=0;i<teeth;i++){x.save();x.rotate(i/teeth*Math.PI*2);x.fillRect(-r*.11,-r*1.18,r*.22,r*.34);x.restore()}x.beginPath();x.arc(0,0,r,0,7);x.fill();x.globalCompositeOperation='destination-out';x.beginPath();x.arc(0,0,r*.55,0,7);x.fill();x.globalCompositeOperation='source-over';for(let i=0;i<5;i++){const a=i/5*Math.PI*2;line(0,0,Math.cos(a)*r*.8,Math.sin(a)*r*.8,col,r*.2)}circ(0,0,r*.24,hub);ring(0,0,r*.24,'#c9a45c',2);x.restore()}
+function moonDraw(cx,cy,r,idx,bg){if(idx===3){ring(cx,cy,r,'#8d8271',2.5);return}circ(cx,cy,r,'#ffe6a3');
+ if(idx===0)circ(cx+r*.45,cy-r*.2,r*.85,bg);else if(idx===2){x.fillStyle=bg;x.beginPath();x.arc(cx,cy,r,-Math.PI/2,Math.PI/2);x.closePath();x.fill()}}
+function iconDraw(id,cx,cy){if(id==='gear')gearDraw(cx,cy,13,9,.4,'#d8b46a');
+ else if(id==='crank'){gearDraw(cx-5,cy+4,9,8,.2,'#c9a45c');line(cx-5,cy+4,cx+11,cy-11,'#c9a45c',5);circ(cx+13,cy-13,5,'#8a5a2a')}
+ else if(id==='chart'){fill(cx-14,cy-11,28,22,'#16264e',3);x.strokeStyle='#c9a45c';x.lineWidth=2;rr(cx-14,cy-11,28,22,3);x.stroke();
+  [[-7,-4],[3,-7],[8,3],[-2,5]].forEach(([dx,dy])=>circ(cx+dx,cy+dy,2.2,'#ffe9a3'))}
+ else{ring(cx-8,cy,7,'#e8cf96',4);line(cx-2,cy,cx+15,cy,'#e8cf96',5);line(cx+9,cy,cx+9,cy+8,'#e8cf96',4);line(cx+15,cy,cx+15,cy+10,'#e8cf96',4)}}
+function btn(id,a,b,w,h,label,fn,opts={}){buttons.push({id,a,b,w,h,fn});const hov=mouse.x>=a&&mouse.x<=a+w&&mouse.y>=b&&mouse.y<=b+h;
+ if(!opts.plain){const g=x.createLinearGradient(0,b,0,b+h);g.addColorStop(0,hov?'#8a6a35':'#6d5327');g.addColorStop(1,hov?'#5d4520':'#463315');x.fillStyle=g;rr(a,b,w,h,opts.r??10);x.fill();x.strokeStyle=hov?'#ffe6a3':'#c9a45c';x.lineWidth=hov?3:2;rr(a,b,w,h,opts.r??10);x.stroke()}
+ if(label)text(label,a+w/2,b+h/2+(opts.dy||0),opts.size||20,opts.col||'#fff3d6','center','Georgia',opts.weight||'bold');return hov}
+function hotspot(id,a,b,w,h,label,fn){const hov=mouse.x>=a&&mouse.x<=a+w&&mouse.y>=b&&mouse.y<=b+h&&S.view==='room';
+ buttons.push({id,a,b,w,h,fn});if(hov){x.save();x.strokeStyle='rgba(255,214,120,.95)';x.lineWidth=3;x.shadowColor='#ffcf6e';x.shadowBlur=16;rr(a,b,w,h,14);x.stroke();x.restore();
+ const tw=x.measureText(label).width;fill(Math.min(1180,Math.max(20,mouse.x-70)),Math.max(54,mouse.y-48),Math.max(140,label.length*10+24),34,'rgba(10,12,24,.92)',17);text(label,Math.min(1250,Math.max(90,mouse.x)),Math.max(71,mouse.y-31),17,'#ffe9b0')}return hov}
+function drawRoom(){const t=tNow/1000;
+ grad(0,0,W,560,[[0,'#1b2745'],[.55,'#24304f'],[1,'#171d33']]);
+ // wall panelling + wainscot
+ for(let i=0;i<9;i++){x.strokeStyle='rgba(255,220,160,.07)';x.lineWidth=2;x.strokeRect(28+i*142,36,118,470)}
+ grad(0,470,W,96,[[0,'#3a2a1c'],[1,'#241809']]);for(let i=0;i<16;i++)line(i*84,470,i*84,566,'rgba(0,0,0,.35)',3);
+ // floor perspective planks
+ grad(0,560,W,160,[[0,'#5a3d22'],[1,'#2c1a0d']]);for(let i=-8;i<18;i++)line(640+i*46,560,640+i*118,720,'rgba(0,0,0,.4)',3);
+ for(let i=0;i<5;i++)line(0,584+i*i*7+i*14,W,584+i*i*7+i*14,'rgba(0,0,0,.28)',2);
+ // rug
+ x.save();x.beginPath();x.moveTo(330,720);x.lineTo(470,590);x.lineTo(860,590);x.lineTo(1010,720);x.closePath();
+ const rg=x.createLinearGradient(0,590,0,720);rg.addColorStop(0,'#6e2430');rg.addColorStop(1,'#42131e');x.fillStyle=rg;x.fill();x.clip();
+ x.strokeStyle='rgba(232,190,110,.65)';x.lineWidth=4;x.strokeRect(430,606,470,104);x.strokeStyle='rgba(232,190,110,.3)';x.strokeRect(462,620,406,78);
+ for(let i=0;i<7;i++){x.save();x.translate(500+i*56,662);x.rotate(Math.PI/4);x.strokeStyle='rgba(255,215,140,.5)';x.strokeRect(-13,-13,26,26);x.restore()}x.restore();
+ // round window with moon + stars (moon-phase clue on frame)
+ shadow(92,58,300,300,30);circ(242,208,148,'#0a1230');const wg=x.createRadialGradient(200,150,20,242,208,150);wg.addColorStop(0,'#2c4478');wg.addColorStop(1,'#070d24');x.fillStyle=wg;x.beginPath();x.arc(242,208,142,0,7);x.fill();
+ for(let i=0;i<70;i++){const a=i*2.399,r=18+(i*53)%122,sx=242+Math.cos(a)*r,sy=208+Math.sin(a)*r*.96;circ(sx,sy,i%9?1.4:2.6,`rgba(255,246,210,${.45+.5*Math.abs(Math.sin(t*1.3+i))})`)}
+ circ(300,138,34,'#f6ecd2');circ(286,128,30,'#22345e');ring(242,208,142,'#8a6a35',12);ring(242,208,130,'#3d2c15',4);
+ line(242,66,242,350,'#4a3519',9);line(100,208,384,208,'#4a3519',9);ring(242,208,26,'#8a6a35',7);
+ // moon phases carved on window frame: crescent, full, half  (door clue, in plain sight)
+ [[168,104,0],[242,84,1],[316,104,2]].forEach(([a,b,m])=>{circ(a,b,21,'#2b1d0e');ring(a,b,21,'#c9a45c',3);moonDraw(a,b,12,m,'#2b1d0e')});
+ // moonlight shaft
+ x.save();x.globalAlpha=.13;x.fillStyle='#bcd4ff';x.beginPath();x.moveTo(150,300);x.lineTo(360,300);x.lineTo(760,720);x.lineTo(300,720);x.closePath();x.fill();x.restore();
+ // bookshelf left
+ shadow(36,368,230,220,22);grad(44,372,214,214,[[0,'#4a3018'],[1,'#2c1a0c']]);x.strokeStyle='#191007';x.lineWidth=5;x.strokeRect(44,372,214,214);
+ const bookCols=['#7a2e35','#2e5a6e','#8a6a2a','#3f6b3a','#5a3a7a','#94502a','#31507e','#7a4a5e'];
+ [402,470,538].forEach((sy,si)=>{fill(52,sy+42,198,8,'#1d1107');let bx=58;for(let i=0;i<11;i++){const bw=13+((i*7+si*3)%9),bh=34+((i*11+si*5)%9);fill(bx,sy+42-bh,bw,bh,bookCols[(i+si*3)%8],2);fill(bx+2,sy+42-bh+5,bw-4,3,'rgba(255,226,160,.75)');bx+=bw+3}});
+ // wall gears (decorative, slow)
+ gearDraw(470,120,44,12,t*.12,'#7d6234');gearDraw(548,86,28,10,-t*.18,'#96793f');gearDraw(540,168,22,9,t*.22,'#6b5228');
+ // THE stopped clock — clue in plain sight: 7:42
+ shadow(596,52,210,210,26);circ(701,157,102,'#241708');ring(701,157,102,'#a37f3d',10);ring(701,157,88,'#f0e2c0',3);
+ circ(701,157,86,'#f4e8cb');for(let i=0;i<12;i++){const a=i/12*Math.PI*2-Math.PI/2,big=i%3===0;line(701+Math.cos(a)*(big?66:74),157+Math.sin(a)*(big?66:74),701+Math.cos(a)*82,157+Math.sin(a)*82,'#3a2a14',big?6:3);
+  if(big)text(['12','3','6','9'][i/3],701+Math.cos(a)*52,157+Math.sin(a)*52,24,'#3a2a14','center','Georgia','bold')}
+ const ha=((7+42/60)/12)*Math.PI*2-Math.PI/2,ma=(42/60)*Math.PI*2-Math.PI/2;
+ line(701,157,701+Math.cos(ha)*46,157+Math.sin(ha)*46,'#241708',9);line(701,157,701+Math.cos(ma)*70,157+Math.sin(ma)*70,'#241708',6);circ(701,157,8,'#a37f3d');
+ text('stopped',701,272,16,'#cbb27a','center','Georgia','italic');
+ // desk centre with lamp, note, drawer (dial lock)
+ shadow(430,452,470,150,26);grad(446,452,438,26,[[0,'#7a5327'],[1,'#4c3013']]);grad(462,478,406,112,[[0,'#5d3d1c'],[1,'#38220e']]);
+ line(478,590,466,646,'#2c1a0c',14);line(852,590,864,646,'#2c1a0c',14);
+ // lamp + warm light
+ const flick=.92+.08*Math.sin(t*11)+.04*Math.sin(t*23);const lg=x.createRadialGradient(520,392,10,520,392,340*flick);
+ lg.addColorStop(0,'rgba(255,196,96,.5)');lg.addColorStop(.5,'rgba(255,170,70,.16)');lg.addColorStop(1,'rgba(255,170,70,0)');x.fillStyle=lg;x.fillRect(120,40,820,640);
+ line(520,452,520,404,'#2c2114',8);x.beginPath();x.moveTo(486,404);x.lineTo(554,404);x.lineTo(538,362);x.lineTo(502,362);x.closePath();
+ const sh=x.createLinearGradient(0,362,0,404);sh.addColorStop(0,'#b8552f');sh.addColorStop(1,'#7e3418');x.fillStyle=sh;x.fill();circ(520,398,13,`rgba(255,224,150,${flick})`);
+ // papers + torn note on desk
+ x.save();x.translate(650,438);x.rotate(-.06);fill(-58,-16,116,32,'#e9dcbc',2);line(-46,-6,44,-6,'rgba(90,70,40,.6)',2);line(-46,3,30,3,'rgba(90,70,40,.5)',2);x.restore();
+ x.save();x.translate(762,436);x.rotate(.09);fill(-46,-15,92,30,'#f2e4c0',2);text('“the hour',0,-6,13,'#5a4020','center','Georgia','italic');text('it stopped…”',0,8,13,'#5a4020','center','Georgia','italic');x.restore();
+ // inkwell, magnifier, small clock parts
+ circ(596,442,11,'#14100c');ring(596,442,11,'#8a6a35',3);ring(816,440,17,'rgba(190,220,255,.35)',4);line(828,452,846,468,'#6d5327',6);
+ gearDraw(470,440,15,9,t*.4,'#a37f3d');
+ // drawer front with three brass dials
+ grad(560,492,250,82,[[0,'#6b4722'],[1,'#472b10']]);x.strokeStyle='#241708';x.lineWidth=4;x.strokeRect(560,492,250,82);
+ text(S.drawer?'DRAWER — OPEN':'DRAWER',685,510,15,'#e8cf96','center','Georgia','bold');
+ for(let i=0;i<3;i++){const cx=625+i*60;circ(cx,545,21,'#1d1206');ring(cx,545,21,S.drawer?'#7ee2a0':'#c9a45c',4);text(String(S.dial[i]),cx,546,24,'#ffe9b0','center','Georgia','bold')}
+ if(S.drawer){fill(574,520,222,10,'rgba(0,0,0,.55)',4)}
+ // safe right of desk with keypad
+ shadow(918,430,168,168,24);const sg=x.createLinearGradient(918,430,1086,598);sg.addColorStop(0,'#4c5a68');sg.addColorStop(.5,'#2e3947');sg.addColorStop(1,'#1c242f');x.fillStyle=sg;rr(918,430,168,168,14);x.fill();
+ x.strokeStyle='#0d1219';x.lineWidth=5;rr(918,430,168,168,14);x.stroke();rr(934,446,136,136,10);x.strokeStyle='rgba(200,220,240,.25)';x.lineWidth=2;rr(934,446,136,136,10);x.stroke();
+ circ(1002,492,30,'#141c26');ring(1002,492,30,S.safe?'#7ee2a0':'#9fb4c8',5);for(let i=0;i<6;i++){const a=i/6*Math.PI*2;line(1002,492,1002+Math.cos(a)*26,492+Math.sin(a)*26,'#9fb4c8',5)}
+ fill(958,540,88,26,'#0a0f16',5);text(S.safe?'OPEN':(S.code||'····'),1002,554,19,S.safe?'#7ee2a0':'#8ef0c0','center','monospace','bold');
+ text('SAFE',1002,452,14,'#c8d6e4','center','Georgia','bold');
+ // arched door far right with gear lock
+ shadow(1108,120,158,478,28);
+ x.beginPath();x.moveTo(1114,598);x.lineTo(1114,220);x.quadraticCurveTo(1187,118,1260,220);x.lineTo(1260,598);x.closePath();
+ const dg=x.createLinearGradient(1114,0,1260,0);dg.addColorStop(0,'#4c3013');dg.addColorStop(.5,'#6b4722');dg.addColorStop(1,'#3a220d');x.fillStyle=dg;x.fill();
+ x.strokeStyle='#1d1107';x.lineWidth=6;x.stroke();x.save();x.clip();for(let i=0;i<5;i++)line(1140+i*28,140,1140+i*28,598,'rgba(0,0,0,.35)',3);
+ if(S.doorOpen>0){const ow=S.doorOpen*120;const og=x.createLinearGradient(1260-ow,0,1260,0);og.addColorStop(0,'rgba(255,240,190,0)');og.addColorStop(1,'rgba(255,244,200,.98)');x.fillStyle=og;x.fillRect(1260-ow,120,ow,478)}
+ x.restore();
+ ring(1187,300,44,'#a37f3d',6);gearDraw(1187,300,32,12,S.crankIn?t*.9:.4,S.gearIn?'#c9a45c':'#5d4a26');
+ for(let i=0;i<3;i++){const a=-Math.PI/2+(i-1)*.85,cx=1187+Math.cos(a)*66,cy=300+Math.sin(a)*66;circ(cx,cy,19,'#241708');ring(cx,cy,19,'#c9a45c',3);moonDraw(cx,cy,11,S.moons[i],'#241708')}
+ circ(1240,430,10,'#c9a45c');ring(1240,430,10,'#6d5327',3);fill(1228,424,8,20,'#8a6a35',3);
+ text('TOWER DOOR',1187,150,15,'#e8cf96','center','Georgia','bold');
+ // candles + plant + cat silhouette on shelf for life
+ [[902,404],[926,416]].forEach(([a,b],i)=>{fill(a-5,b,10,34,'#e9dcbc',3);circ(a,b-8,6+Math.sin(t*9+i*2)*1.4,'rgba(255,205,110,.95)');circ(a,b-8,13,'rgba(255,180,80,.25)')});
+ x.fillStyle='#10131f';x.beginPath();x.ellipse(180,352,34,15,0,0,7);x.fill();circ(212,340,14,'#10131f');
+ x.beginPath();x.moveTo(202,330);x.lineTo(206,316);x.lineTo(212,328);x.moveTo(216,328);x.lineTo(224,316);x.lineTo(226,330);x.fill();
+ circ(208,340,2.4,'#ffd76e');circ(218,340,2.4,'#ffd76e');
+ // dust motes
+ for(let i=0;i<36;i++){const px=(i*173+t*9*(1+i%3))%W,py=90+((i*97)%430)+Math.sin(t+i)*7;circ(px,py,1.5,'rgba(255,235,190,.28)')}
+ // vignette
+ const vg=x.createRadialGradient(640,340,320,640,360,860);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.52)');x.fillStyle=vg;x.fillRect(0,0,W,H);
+}
+function panel(w=640,h=470,title=''){fill(0,0,W,H,'rgba(4,6,14,.62)');shadow((W-w)/2,(H-h)/2-24,w,h,40);
+ const g=x.createLinearGradient(0,(H-h)/2,0,(H+h)/2);g.addColorStop(0,'#2c2114');g.addColorStop(1,'#191008');x.fillStyle=g;rr((W-w)/2,(H-h)/2-24,w,h,20);x.fill();
+ x.strokeStyle='#c9a45c';x.lineWidth=3;rr((W-w)/2,(H-h)/2-24,w,h,20);x.stroke();rr((W-w)/2+10,(H-h)/2-14,w-20,h-20,14);x.strokeStyle='rgba(201,164,92,.4)';x.lineWidth=1.5;rr((W-w)/2+10,(H-h)/2-14,w-20,h-20,14);x.stroke();
+ if(title)text(title,W/2,(H-h)/2+22,30,'#ffe6a3','center','Georgia','bold');
+ btn('close',W/2+w/2-58,(H-h)/2-8,42,42,'×',()=>{S.view='room';snd(300,.08)},{size:20,r:21})}
+function drawDial(){panel(680,480,'The Drawer — Three Brass Dials');
+ // stopped clock clue repeated in-frame so the screenshot tells the story
+ circ(430,268,86,'#f4e8cb');ring(430,268,86,'#a37f3d',9);
+ for(let i=0;i<12;i++){const a=i/12*Math.PI*2-Math.PI/2;line(430+Math.cos(a)*66,268+Math.sin(a)*66,430+Math.cos(a)*78,268+Math.sin(a)*78,'#3a2a14',i%3?3:6)}
+ const ha=((7+42/60)/12)*Math.PI*2-Math.PI/2,ma=(42/60)*Math.PI*2-Math.PI/2;
+ line(430,268,430+Math.cos(ha)*42,268+Math.sin(ha)*42,'#241708',9);line(430,268,430+Math.cos(ma)*64,268+Math.sin(ma)*64,'#241708',6);circ(430,268,8,'#a37f3d');
+ text('the wall clock, stopped',430,378,17,'#cbb27a','center','Georgia','italic');
+ x.save();x.translate(430,432);x.rotate(-.04);fill(-130,-26,260,52,'#f2e4c0',3);text('“the hour it stopped…”',0,1,21,'#5a4020','center','Georgia','italic');x.restore();
+ for(let i=0;i<3;i++){const cx=700+i*118;circ(cx,268,50,'#120b04');ring(cx,268,50,'#c9a45c',6);ring(cx,268,38,'rgba(201,164,92,.45)',2);
+  text(String(S.dial[i]),cx,270,54,'#ffe9b0','center','Georgia','bold');
+  btn('dialUp'+i,cx-34,178,68,44,'▲',()=>turnDial(i,1),{size:22});btn('dialDn'+i,cx-34,326,68,44,'▼',()=>turnDial(i,-1),{size:22})}
+ text(S.drawer?'It clicks open — a brass crank and a star chart!':'Three digits. The room already knows them.',818,432,19,S.drawer?'#9fe8b4':'#e8d9ae','center','Georgia','italic');
+ btn('dialTry',718,462,200,50,S.drawer?'Take the contents':'Try the lock',()=>{if(S.drawer){S.view='room'}else tryDial()},{size:19})}
+function turnDial(i,d){if(S.drawer)return;S.dial[i]=(S.dial[i]+d+10)%10;snd(700+S.dial[i]*40,.07,'square',.03);S.moves++}
+function tryDial(){if(S.dial.join('')==='742'){S.drawer=true;give('crank');give('chart');chime(3);say('Click! Inside the drawer: a brass crank and a star chart.')}else{S.shake=8;snd(140,.2,'sawtooth',.05);say('The dials resist. Somewhere in this room, three digits are hiding in plain sight.')}}
+function drawSafe(){panel(680,500,'The Safe — Keypad');
+ const sg=x.createLinearGradient(360,150,640,560);sg.addColorStop(0,'#546575');sg.addColorStop(1,'#1e2833');x.fillStyle=sg;rr(360,150,280,400,18);x.fill();
+ x.strokeStyle='#0d1219';x.lineWidth=5;rr(360,150,280,400,18);x.stroke();rr(382,172,236,356,12);x.strokeStyle='rgba(200,220,240,.3)';x.lineWidth=2;rr(382,172,236,356,12);x.stroke();
+ circ(500,262,58,'#141c26');ring(500,262,58,S.safe?'#7ee2a0':'#9fb4c8',7);
+ for(let i=0;i<6;i++){const a=i/6*Math.PI*2+(S.safe?.6:0);line(500,262,500+Math.cos(a)*50,262+Math.sin(a)*50,'#9fb4c8',8)}circ(500,262,14,'#9fb4c8');
+ fill(408,352,184,52,'#060b08',8);x.strokeStyle='#2e5a44';x.lineWidth=2;rr(408,352,184,52,8);x.stroke();
+ text(S.safe?'OPEN ✓':(S.code.padEnd(4,'·').split('').join(' ')),500,379,34,S.safe?'#7ee2a0':'#8ef0c0','center','monospace','bold');
+ text('four digits, written in the stars',500,452,18,'#c8d6e4','center','Georgia','italic');
+ text(has('chart')?'Your star chart might know. Click it below.':'Something in the drawer could help.',500,486,17,'#e8d9ae','center','Georgia','italic');
+ const keys=['1','2','3','4','5','6','7','8','9','<','0','OK'];
+ keys.forEach((k,i)=>{const a=700+(i%3)*78,b=168+Math.floor(i/3)*82;btn('key'+k,a,b,66,70,k,()=>pressKey(k),{size:27})});
+ if(S.safe)btn('safeTake',700,502,222,50,'Take key + gear',()=>{S.view='room'},{size:19})}
+function pressKey(k){if(S.safe)return;S.moves++;
+ if(k==='<'){S.code=S.code.slice(0,-1);snd(420,.07,'square',.03);return}
+ if(k==='OK'){if(S.code==='3142'){S.safe=true;give('key');give('gear');chime(4);say('The safe swings open: an iron door key and a steel gear!')}else{S.shake=8;snd(130,.22,'sawtooth',.05);say('Wrong code. Count the bright stars on the chart, group by group.');S.code=''}return}
+ if(S.code.length<4){S.code+=k;snd(600+Number(k)*45,.07,'square',.03)}}
+function drawDoor(){panel(720,500,'The Tower Door — Gear Lock');
+ x.beginPath();x.moveTo(360,540);x.lineTo(360,250);x.quadraticCurveTo(500,130,640,250);x.lineTo(640,540);x.closePath();
+ const dg=x.createLinearGradient(360,0,640,0);dg.addColorStop(0,'#4c3013');dg.addColorStop(.5,'#75502a');dg.addColorStop(1,'#3a220d');x.fillStyle=dg;x.fill();x.strokeStyle='#1d1107';x.lineWidth=6;x.stroke();
+ x.save();x.clip();for(let i=0;i<6;i++)line(400+i*44,150,400+i*44,540,'rgba(0,0,0,.3)',3);
+ if(S.doorOpen>0){const ow=S.doorOpen*260;const og=x.createLinearGradient(640-ow,0,640,0);og.addColorStop(0,'rgba(255,240,190,0)');og.addColorStop(1,'#fff6d8');x.fillStyle=og;x.fillRect(640-ow,130,ow,410)}x.restore();
+ ring(500,330,86,'#a37f3d',8);gearDraw(500,330,64,12,S.crankIn?tNow/420:.4,S.gearIn?'#d8b46a':'#4a3a1e');
+ if(!S.gearIn)text('a gear is missing',500,330,19,'#ffe6a3','center','Georgia','italic');
+ if(S.crankIn){line(500,330,562,282,'#c9a45c',10);circ(568,276,13,'#8a5a2a');ring(568,276,13,'#c9a45c',3)}
+ for(let i=0;i<3;i++){const a=-Math.PI/2+(i-1)*.95,cx=500+Math.cos(a)*132,cy=330+Math.sin(a)*132;
+  btn('moon'+i,cx-34,cy-34,68,68,'',()=>{S.moons[i]=(S.moons[i]+1)%4;snd(520+S.moons[i]*90,.1,'sine',.05);S.moves++},{plain:true});
+  circ(cx,cy,33,'#241708');ring(cx,cy,33,mouse.x>cx-34&&mouse.x<cx+34&&mouse.y>cy-34&&mouse.y<cy+34?'#ffe6a3':'#c9a45c',4);
+  moonDraw(cx,cy,19,S.moons[i],'#241708');text(MOON_NAMES[S.moons[i]],cx,cy+52,14,'#cbb27a')}
+ text('crescent · full · half — carved over the round window',500,168,20,'#e8d9ae','center','Georgia','italic');
+ const steps=[[has('gear')||S.gearIn,S.gearIn,'Fit the steel gear'],[has('crank')||S.crankIn,S.crankIn,'Fit the brass crank'],[true,S.moons.join()==='0,1,2','Align the three moons'],[has('key'),S.won,'Turn the iron key']];
+ steps.forEach(([have,done,label],i)=>{text((done?'✓ ':have?'• ':'✕ ')+label,700,196+i*44,20,done?'#9fe8b4':have?'#f3e5c3':'#8d8271','left')});
+ if(!S.gearIn)btn('fitGear',690,386,230,48,'Fit the gear',()=>{if(has('gear')){S.gearIn=true;snd(240,.18,'square',.05);say('The steel gear seats with a heavy clunk.')}else say('You need a gear first — perhaps the safe keeps one.')},{size:19});
+ else if(!S.crankIn)btn('fitCrank',690,386,230,48,'Fit the crank',()=>{if(has('crank')){S.crankIn=true;snd(320,.18,'square',.05);say('The crank turns… the moons can be aligned now.')}else say('You need a crank — check the desk drawer.')},{size:19});
+ else btn('unlock',690,386,230,52,'Turn the key',tryUnlock,{size:20});
+ text('click the moon dials to turn them',805,472,16,'#cbb27a','center','Georgia','italic')}
+function tryUnlock(){if(!has('key')){say('Locked fast. You still need the iron key from the safe.');snd(150,.2,'sawtooth',.05);return}
+ if(S.moons.join()!=='0,1,2'){S.shake=8;snd(150,.2,'sawtooth',.05);say('The key turns a quarter… then sticks. The moons are not aligned: crescent, full, half.');return}
+ S.won=true;S.elapsed=Math.floor((Date.now()-S.t0)/1000);chime(4);say('Dawn spills in. You are free!')}
+function drawNote(){panel(560,420,'A Torn Note');
+ x.save();x.translate(640,330);x.rotate(-.03);fill(-190,-120,380,240,'#f2e4c0',4);x.strokeStyle='#c9b183';x.strokeRect(-190,-120,380,240);
+ text('My dear apprentice,',0,-82,24,'#5a4020','center','Georgia','italic');
+ text('when the great clock stops,',0,-38,23,'#5a4020','center','Georgia','italic');
+ text('the hour it stopped',0,2,27,'#7a3418','center','Georgia','bold italic');
+ text('opens my drawer. Count the',0,44,23,'#5a4020','center','Georgia','italic');
+ text('bright stars for the safe.',0,82,23,'#5a4020','center','Georgia','italic');x.restore()}
+function drawChart(){panel(700,480,'Star Chart — Bright Stars');
+ fill(350,150,580,330,'#0a1230',12);x.strokeStyle='#8a6a35';x.lineWidth=3;rr(350,150,580,330,12);x.stroke();
+ const groups=[3,1,4,2];groups.forEach((n,gi)=>{const gx=430+gi*140;ring(gx,290,58,'rgba(160,190,255,.35)',2);
+  for(let i=0;i<14;i++){const a=i*2.4+gi,r=14+(i*29)%42;circ(gx+Math.cos(a)*r,290+Math.sin(a)*r,1.6,'rgba(220,232,255,.55)')}
+  for(let i=0;i<n;i++){const a=-Math.PI/2+i*(Math.PI*2/Math.max(n,1))+(n===1?0:.5),sx=n===1?gx:gx+Math.cos(a)*34,sy=n===1?290:290+Math.sin(a)*34;
+   circ(sx,sy,7,'#ffe9a3');circ(sx,sy,14,'rgba(255,220,130,.3)');line(sx-16,sy,sx+16,sy,'rgba(255,233,163,.8)',2);line(sx,sy-16,sx,sy+16,'rgba(255,233,163,.8)',2)}
+  text(String(n)+' bright',gx,382,20,'#ffe6a3','center','Georgia','bold')});
+ text('count the bright stars in each ring, left to right',640,452,20,'#e8d9ae','center','Georgia','italic')}
+function drawWin(){const t=tNow/1000;S.doorOpen=Math.min(1,S.doorOpen+.008);
+ const g=x.createRadialGradient(900,330,40,900,330,760);g.addColorStop(0,'rgba(255,246,210,.95)');g.addColorStop(.45,'rgba(255,214,130,.55)');g.addColorStop(1,'rgba(255,200,110,0)');
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+ for(let i=0;i<50;i++){const px=(i*211+t*26)%W,py=80+((i*131)%480)+Math.sin(t*2+i)*9;circ(px,py,2.4,'rgba(255,240,190,.85)')}
+ fill(340,196,600,300,'rgba(16,12,6,.88)',22);x.strokeStyle='#ffd76e';x.lineWidth=3;rr(340,196,600,300,22);x.stroke();
+ text('YOU ESCAPED',640,268,52,'#ffe6a3','center','Georgia','bold');
+ text('The Clockmaker’s Last Minute',640,322,26,'#f3e5c3','center','Georgia','italic');
+ const mm=String(Math.floor(S.elapsed/60)).padStart(2,'0'),ss=String(S.elapsed%60).padStart(2,'0');
+ text(`Out with ${mm}:${ss} on the clock · ${S.moves} moves · ${S.hint} hints`,640,372,22,'#e8d9ae');
+ btn('again',530,410,220,54,'Play again',()=>location.href=location.pathname,{size:21})}
+const HINTS=['Look at the great clock. It stopped at 7:42 — three digits, in plain sight.',
+ 'The desk drawer wants those digits: 7 · 4 · 2. Click the drawer, turn the dials.',
+ 'Inside the drawer: a crank and a star chart. Click the chart in your inventory and count bright stars.',
+ 'The safe code is the bright-star count, ring by ring: 3 · 1 · 4 · 2.',
+ 'The safe holds an iron key and a steel gear. Take both to the tower door.',
+ 'At the door: fit gear, fit crank, then turn the moon dials to crescent, full, half — as carved over the window.',
+ 'Moons aligned? Turn the iron key. Dawn is waiting.'];
+function hint(){const stage=!S.drawer?0:!has('chart')?1:!S.safe?3:!S.gearIn?5:S.moons.join()!=='0,1,2'?5:6;
+ S.hint++;say('Hint: '+HINTS[Math.min(stage+(S.hint>2?1:0),6)]);snd(880,.15,'sine',.04)}
+function fmtTime(){const s=S.won?S.elapsed:Math.floor((Date.now()-S.t0)/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function drawHUD(){// title bar
+ grad(0,0,W,52,[[0,'rgba(8,10,20,.92)'],[1,'rgba(8,10,20,.55)']]);
+ text('The Clockmaker’s Last Minute',24,27,23,'#ffe6a3','left','Georgia','bold');
+ text(fmtTime(),1010,27,21,'#e8d9ae','center','monospace','bold');
+ btn('hint',1076,8,88,36,'Hint',hint,{size:17});btn('restart',1174,8,92,36,'↺ Restart',()=>location.href=location.pathname,{size:16});
+ // message bar
+ fill(90,596,1100,44,'rgba(8,10,20,.88)',22);x.strokeStyle='rgba(201,164,92,.65)';x.lineWidth=2;rr(90,596,1100,44,22);x.stroke();
+ text(S.msg,640,619,19,'#f3e5c3');
+ // inventory bar
+ grad(0,648,W,72,[[0,'rgba(20,14,6,.94)'],[1,'rgba(8,6,3,.97)']]);line(0,648,W,648,'#8a6a35',3);
+ text('INVENTORY',26,684,15,'#c9a45c','left','Georgia','bold');
+ const slots=['crank','chart','gear','key'];
+ slots.forEach((id,i)=>{const a=170+i*150,b=656;const own=has(id);
+  fill(a,b,134,56,own?'rgba(84,60,24,.95)':'rgba(40,34,24,.6)',12);x.strokeStyle=S.sel===id?'#ffe6a3':own?'#c9a45c':'rgba(140,120,80,.4)';x.lineWidth=S.sel===id?3:2;rr(a,b,134,56,12);x.stroke();
+  if(own){iconDraw(id,a+24,b+28);text(ITEMS[id].name,a+86,b+29,14.5,'#fff3d6','center','Georgia','bold');
+   btn('inv'+id,a,b,134,56,'',()=>{S.sel=S.sel===id?'':id;if(id==='chart'){S.view='chart';say('Bright stars, ring by ring…')}else say(ITEMS[id].name+' — take it to the tower door.');snd(660,.08)},{plain:true})}
+  else text('· empty ·',a+67,b+29,15,'rgba(200,180,140,.45)','center','Georgia','italic')});
+ text('click objects to inspect · H = hint · Esc = back',1010,684,15,'#a8946e','center','Georgia','italic')}
+function draw(){buttons=[];x.save();if(S.shake>0){x.translate((Math.random()-.5)*S.shake,(Math.random()-.5)*S.shake);S.shake*=.82;if(S.shake<.4)S.shake=0}
+ drawRoom();
+ if(S.view==='room'&&!S.won){ // hotspots (registered after room art, before HUD)
+  hotspot('window',96,62,292,292,'Round window — moons carved above',()=>say('Over the window, three moons are carved: crescent, full, half.'));
+  hotspot('clock',596,52,210,224,'The great clock — stopped at 7:42',()=>{say('The great clock stopped at 7:42. Three digits, hiding in plain sight…');snd(440,.2,'sine',.04)});
+  hotspot('shelf',40,368,222,222,'Bookshelf & the cat',()=>say('Clockmaking manuals… and a cat who has seen every escape attempt. She approves of none.'));
+  hotspot('note',700,414,120,46,'A torn note',()=>{S.view='note';snd(520,.1)});
+  hotspot('drawer',556,488,258,90,'Desk drawer — three dials',()=>{S.view='dial';snd(380,.1,'square',.03)});
+  hotspot('safe',914,426,176,176,'Safe — keypad lock',()=>{S.view='safe';snd(340,.1,'square',.03)});
+  hotspot('door',1108,116,156,486,'Tower door — gear lock',()=>{S.view='door';snd(280,.14,'square',.04)});
+  hotspot('lamp',478,356,88,100,'Oil lamp',()=>say('Warm lamplight. The clockmaker left in a hurry — or was taken by midnight.'))}
+ if(S.view==='dial')drawDial();else if(S.view==='safe')drawSafe();else if(S.view==='door')drawDoor();
+ else if(S.view==='note')drawNote();else if(S.view==='chart')drawChart();
+ if(S.won)drawWin();
+ drawHUD();x.restore()}
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
+cv.addEventListener('mousemove',e=>{mouse=pos(e)});
+cv.addEventListener('click',e=>{const p=pos(e);mouse=p;clickAt(p.x,p.y)});
+function clickAt(px,py){for(let i=buttons.length-1;i>=0;i--){const b=buttons[i];
+ if(px>=b.a&&px<=b.a+b.w&&py>=b.b&&py<=b.b+b.h){b.fn();return b.id}}return ''}
+addEventListener('keydown',e=>{if(e.key==='Escape')S.view='room';else if(e.key==='h'||e.key==='H')hint();
+ else if(S.view==='safe'&&/^[0-9]$/.test(e.key))pressKey(e.key);
+ else if(S.view==='safe'&&e.key==='Enter')pressKey('OK');
+ else if(S.view==='safe'&&e.key==='Backspace')pressKey('<')});
+function loop(ts){tNow=ts;draw();requestAnimationFrame(loop)}
+// screenshot staging: same real game, preset to a genuine mid-game state
+if(shot==='dial'){S.dial=[7,4,2];S.view='dial';say('The wall clock stopped at 7:42 — the drawer dials are set.')}
+if(shot==='safe'){S.dial=[7,4,2];S.drawer=true;give('crank');give('chart');S.code='314';S.view='safe';say('Bright stars: 3 · 1 · 4 · 2 — entering the safe code…')}
+if(shot==='win'){S.dial=[7,4,2];S.drawer=true;S.safe=true;['crank','chart','gear','key'].forEach(give);S.gearIn=S.crankIn=true;S.moons=[0,1,2];S.won=true;S.elapsed=187;S.moves=23;S.doorOpen=1;S.view='room';say('Dawn spills through the open tower door. You are free!')}
+if(shot==='room'){give('chart');say('One room, three locks. The clock stopped at 7:42…')}
+window.__game={S,clickAt,draw:()=>{tNow=performance.now();draw()}};
+if(q.get('test')==='1'){ // scripted full playthrough through the real click handlers
+ const step=(fn)=>{draw();fn()};
+ step(()=>clickAt(685,533)); // drawer
+ [7,4,2].forEach((n,i)=>{for(let k=0;k<n;k++)step(()=>clickAt(700+i*118,200))});
+ step(()=>clickAt(818,487)); // try lock -> opens, gives crank+chart
+ step(()=>clickAt(818,487)); // take contents / close
+ step(()=>clickAt(1002,514)); // safe
+ '3142'.split('').forEach(d=>{const idx='123456789<0OK'.indexOf(d);step(()=>clickAt(700+(idx%3)*78+33,168+Math.floor(idx/3)*82+35))});
+ step(()=>clickAt(700+2*78+33,168+3*82+35)); // enter
+ step(()=>clickAt(811,527)); // take key+gear
+ step(()=>clickAt(1187,360)); // door
+ step(()=>clickAt(805,410)); // fit gear
+ step(()=>clickAt(805,410)); // fit crank
+ // moons start [0,1,2] already aligned; scramble then fix to prove dials work
+ step(()=>clickAt(500,198));step(()=>clickAt(500,198));step(()=>clickAt(500,198));step(()=>clickAt(500,198));
+ step(()=>clickAt(805,412)); // turn key
+ document.title='TEST '+(S.won&&S.drawer&&S.safe&&S.gearIn&&S.crankIn?'PASS':'FAIL')+' inv='+S.inv.join(',');
+ document.body.dataset.test=document.title}
+requestAnimationFrame(loop);
+</script>
+</body></html>
